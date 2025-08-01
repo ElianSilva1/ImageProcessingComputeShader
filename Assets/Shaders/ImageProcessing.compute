@@ -1,0 +1,69 @@
+// ImageProcessing.compute
+
+// Declaração dos recursos de textura
+Texture2D<float4> SourceImage;
+RWTexture2D<float4> Result;
+
+// Parâmetros enviados do C#
+float2 TextureSize;
+float BlurRadius;
+float EdgeThreshold;
+
+// =======================
+// EDGE
+// =======================
+#pragma kernel Edge
+
+[numthreads(8, 8, 1)]
+void Edge(uint3 id : SV_DispatchThreadID)
+{
+    int2 pixel = id.xy;
+
+    int radius = (int)BlurRadius;
+    float3 sum = float3(0, 0, 0);
+    int count = 0;
+
+    [loop]
+    for (int y = -radius; y <= radius; y++)
+    {
+        for (int x = -radius; x <= radius; x++)
+        {
+            int2 sampleCoord = pixel + int2(x, y);
+
+            // Garante que os índices fiquem dentro da textura
+            sampleCoord = clamp(sampleCoord, int2(0, 0), int2((int)TextureSize.x - 1, (int)TextureSize.y - 1));
+
+            float3 color = SourceImage[sampleCoord].rgb;
+            sum += color;
+            count++;
+        }
+    }
+
+    float3 average = sum / count;
+    Result[pixel] = float4(average, 1.0);
+
+}
+
+// =======================
+// BLUR
+// =======================
+#pragma kernel Blur
+
+[numthreads(8, 8, 1)]
+void Blur(uint3 id : SV_DispatchThreadID)
+{
+    int2 pixel = id.xy;
+
+    int2 left   = clamp(pixel + int2(-1, 0), int2(0, 0), int2((int)TextureSize.x - 1, (int)TextureSize.y - 1));
+    int2 right  = clamp(pixel + int2(1, 0), int2(0, 0), int2((int)TextureSize.x - 1, (int)TextureSize.y - 1));
+    int2 top    = clamp(pixel + int2(0, -1), int2(0, 0), int2((int)TextureSize.x - 1, (int)TextureSize.y - 1));
+    int2 bottom = clamp(pixel + int2(0, 1), int2(0, 0), int2((int)TextureSize.x - 1, (int)TextureSize.y - 1));
+
+    float3 horiz = SourceImage[right].rgb - SourceImage[left].rgb;
+    float3 vert  = SourceImage[bottom].rgb - SourceImage[top].rgb;
+
+    float edgeStrength = length(horiz + vert);
+
+    float result = edgeStrength > EdgeThreshold ? 1.0 : 0.0;
+    Result[pixel] = float4(result, result, result, 1.0);
+}
